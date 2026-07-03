@@ -11,7 +11,8 @@ use percolator::wide_math::mul_div_floor_u128;
 use percolator::v16::{
     BatchTradeOutcomeV16, LiquidationOutcomeV16, LiquidationRequestV16, Market,
     MarketGroupV16HeaderAccount,
-    AutoCrankObservationV16, AutoCrankWorkV16, MarketGroupV16ViewMut,
+    AutoCrankObservationV16, AutoCrankOutcomeV16, AutoCrankWorkV16, MarketGroupV16ViewMut,
+    ResolvedCloseOutcomeV16,
     PortfolioAccountV16Account, PortfolioLegV16, PortfolioLegV16Account,
     PortfolioV16ViewMut, ProvenanceHeaderV16,
     ProvenanceHeaderV16Account, SideV16, TradeOutcomeV16, TradeRequestV16, V16ConfigAccount, V16Error,
@@ -2268,7 +2269,7 @@ pub fn crank_refresh_buffer(
         effective_price,
         funding_rate_e9,
     }];
-    mg.permissionless_auto_crank_not_atomic(
+    let result = mg.permissionless_auto_crank_not_atomic(
         &mut pv,
         AutoCrankWorkV16 {
             now_slot,
@@ -2277,7 +2278,52 @@ pub fn crank_refresh_buffer(
             resolved_close_fee_rate_per_slot: 0,
         },
     )?;
+    // CUSTODY GUARD (fixes H6): the engine auto-selects CloseResolved for any
+    // resolved winner and pays out `external_quote_out`, but this permissionless
+    // path has no trusted destination for that payout (the cranker is not the
+    // owner). Refuse to COMMIT such a close here: returning Err rolls back the
+    // in-memory close (Solana tx atomicity), leaving the account resolved-but-open
+    // with funds intact. The owner claims via the owner-signed `CloseResolved` ix.
+    if let AutoCrankOutcomeV16::ResolvedClose(ResolvedCloseOutcomeV16::Closed { payout }) =
+        result.outcome
+    {
+        if payout > 0 {
+            return Err(V16Error::LockActive);
+        }
+    }
     Ok(())
+}
+
+/// Owner-signed resolved-close (fixes H6). Runs the engine resolved-close and
+/// returns the payout the caller must transfer from the vault to the owner.
+pub fn close_resolved_buffer(
+    market_buf: &mut [u8],
+    portfolio_buf: &mut [u8],
+) -> Result<u128, V16Error> {
+    let (m_h, m_s) =
+        market_engine_split_mut(market_buf).map_err(|_| V16Error::InvalidConfig)?;
+    let p_h = portfolio_split_mut(portfolio_buf).map_err(|_| V16Error::InvalidConfig)?;
+    let mut mg = MarketGroupV16ViewMut::new(m_h, m_s);
+    let mut pv = PortfolioV16ViewMut::new(p_h);
+    // fee_rate_per_slot 0: the wrapper charges no resolved-close fee.
+    match mg.close_resolved_account_not_atomic(&mut pv, 0)? {
+        ResolvedCloseOutcomeV16::Closed { payout } => Ok(payout),
+        ResolvedCloseOutcomeV16::ProgressOnly => Ok(0),
+    }
+}
+
+/// Owner-signed resolved-payout top-up (fixes H7). Drains the receipt remainder
+/// that accrues as the vault refills; returns the payout to transfer to the owner.
+pub fn claim_resolved_payout_topup_buffer(
+    market_buf: &mut [u8],
+    portfolio_buf: &mut [u8],
+) -> Result<u128, V16Error> {
+    let (m_h, m_s) =
+        market_engine_split_mut(market_buf).map_err(|_| V16Error::InvalidConfig)?;
+    let p_h = portfolio_split_mut(portfolio_buf).map_err(|_| V16Error::InvalidConfig)?;
+    let mut mg = MarketGroupV16ViewMut::new(m_h, m_s);
+    let mut pv = PortfolioV16ViewMut::new(p_h);
+    mg.claim_resolved_payout_topup_not_atomic(&mut pv)
 }
 
 /// Cross a matched long/short trade through the engine. The engine is

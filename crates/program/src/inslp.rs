@@ -123,6 +123,11 @@ pub fn set_inslp_params_buffer(
         if cfg.market != market {
             return Err(OpenPerpsError::ProvenanceMismatch);
         }
+        // Raise-only ratchet (fixes L6): redeem_delay_slots may only increase, so
+        // the authority cannot shorten the InsLP redeem timelock to snipe.
+        if redeem_delay_slots < u64::from_le_bytes(cfg.redeem_delay_slots) {
+            return Err(OpenPerpsError::InslpParamLoosened);
+        }
     } else {
         cfg.discriminator = INSLP_CONFIG_DISCRIMINATOR;
         cfg.market = market;

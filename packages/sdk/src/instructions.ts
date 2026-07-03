@@ -1635,12 +1635,16 @@ export function requestInsuranceWithdrawIx(args: {
   amount: bigint;
   bump: number;
 }): TransactionInstruction {
+  const [inslpConfig] = insLpConfigPda(args.programId, args.market);
   return new TransactionInstruction({
     programId: args.programId,
     keys: [
       { pubkey: args.cfgPda, isSigner: false, isWritable: true },
       { pubkey: args.market, isSigner: false, isWritable: false },
       { pubkey: args.authority, isSigner: true, isWritable: false },
+      // H1: canonical [INSLP_SEED, market] PDA (required, index 3) so an
+      // insurance-withdraw is blocked while InsLP LP shares are outstanding.
+      { pubkey: inslpConfig, isSigner: false, isWritable: false },
     ],
     data: encodeRequestInsuranceWithdraw(
       args.assetIndex,
@@ -1670,6 +1674,7 @@ export function executeInsuranceWithdrawIx(args: {
   authorityToken: PublicKey;
   bump: number;
 }): TransactionInstruction {
+  const [inslpConfig] = insLpConfigPda(args.programId, args.market);
   return new TransactionInstruction({
     programId: args.programId,
     keys: [
@@ -1679,6 +1684,9 @@ export function executeInsuranceWithdrawIx(args: {
       { pubkey: args.vaultToken, isSigner: false, isWritable: true },
       { pubkey: args.authorityToken, isSigner: false, isWritable: true },
       { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+      // H1: canonical [INSLP_SEED, market] PDA (required, index 6) so an
+      // insurance-withdraw is blocked while InsLP LP shares are outstanding.
+      { pubkey: inslpConfig, isSigner: false, isWritable: false },
     ],
     data: encodeExecuteInsuranceWithdraw(args.bump),
   });
