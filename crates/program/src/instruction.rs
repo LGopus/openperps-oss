@@ -56,6 +56,8 @@ pub mod tag {
     pub const REQUEST_REDEEM_INSLP: u8 = 44;
     pub const EXECUTE_REDEEM_INSLP: u8 = 45;
     pub const SET_HOUSE_LOCK: u8 = 46;
+    pub const CLOSE_RESOLVED: u8 = 47;
+    pub const CLAIM_RESOLVED_PAYOUT: u8 = 48;
 }
 
 /// Maximum legs in a single `PlaceBatchOrder`. The engine also rejects a batch
@@ -220,6 +222,14 @@ pub enum OpenPerpsInstruction {
     ///   0. `[writable]` market account
     ///   1. `[signer]`   authority (pinned to wrapper.authority)
     ResolveMarket,
+    /// Owner-signed close of a resolved winner (fixes H6): runs the engine
+    /// resolved-close and transfers the payout from the vault to the owner.
+    /// Accounts: 0 [w] market, 1 [w] portfolio, 2 [signer] owner (== portfolio.owner),
+    /// 3 [w] vault token (wrapper.vault), 4 [w] owner token, 5 [] token program.
+    CloseResolved,
+    /// Owner-signed claim of the resolved-payout top-up remainder (fixes H7);
+    /// same accounts as `CloseResolved`.
+    ClaimResolvedPayout,
     /// Permissionless cert refresh for `portfolio` against fresh oracle +
     /// funding inputs for `asset_index`. `now_slot` is read from Clock.
     ///
@@ -607,6 +617,9 @@ pub enum OpenPerpsInstruction {
     ///   0. `[writable]` insurance config PDA `[INSURANCE_CFG_SEED, market]`
     ///   1. `[]`         market account (read for authority + engine insurance `I`)
     ///   2. `[signer]`   market authority
+    ///   3. `[]`         InsLP config PDA `[INSLP_SEED, market]` (H1: blocks the
+    ///                   withdraw while InsLP LP shares are outstanding; pass the
+    ///                   canonical PDA even before InsLP is initialized)
     RequestInsuranceWithdraw {
         asset_index: u32,
         side: u8,
@@ -627,6 +640,9 @@ pub enum OpenPerpsInstruction {
     ///   3. `[writable]` market vault SPL TokenAccount (source, PDA-signed, `wrapper.vault`)
     ///   4. `[writable]` authority's SPL TokenAccount (destination)
     ///   5. `[]`         SPL Token program
+    ///   6. `[]`         InsLP config PDA `[INSLP_SEED, market]` (H1: blocks the
+    ///                   withdraw while InsLP LP shares are outstanding; pass the
+    ///                   canonical PDA even before InsLP is initialized)
     ExecuteInsuranceWithdraw {
         bump: u8,
     },
@@ -870,6 +886,8 @@ impl OpenPerpsInstruction {
                 fee_bps: read_u64(rest, 20)?,
             }),
             tag::RESOLVE_MARKET => Ok(Self::ResolveMarket),
+            tag::CLOSE_RESOLVED => Ok(Self::CloseResolved),
+            tag::CLAIM_RESOLVED_PAYOUT => Ok(Self::ClaimResolvedPayout),
             tag::CRANK_REFRESH => Ok(Self::CrankRefresh {
                 asset_index: read_u32(rest, 0)?,
                 effective_price: read_u64(rest, 4)?,

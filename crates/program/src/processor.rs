@@ -21,7 +21,8 @@ use crate::{
         deposit_buffer, init_market_buffer, init_portfolio_buffer,
         liquidate_buffer, market_engine_split_mut, market_header, market_wrapper_header,
         delegate_of, deposit_cap_of, dex_pool_of, oracle_authority_of,
-        portfolio_account_size, portfolio_split_mut, resolve_market_buffer, set_delegate_buffer,
+        portfolio_account_size, portfolio_split_mut, resolve_market_buffer,
+        close_resolved_buffer, claim_resolved_payout_topup_buffer, set_delegate_buffer,
         set_deposit_cap_buffer, set_dex_pool_buffer, set_oracle_authority_buffer,
         settle_pnl_buffer, trade_buffer, withdraw_buffer, DelegateAccount,
         DELEGATE_SEED, DepositCapAccount, DEPOSIT_CAP_SEED, DexPoolConfig, DEXPOOL_SEED,
@@ -258,6 +259,10 @@ pub fn process_instruction(
             fee_bps,
         } => process_liquidate(program_id, accounts, asset_index, close_q, fee_bps),
         OpenPerpsInstruction::ResolveMarket => process_resolve_market(program_id, accounts),
+        OpenPerpsInstruction::CloseResolved => process_close_resolved(program_id, accounts),
+        OpenPerpsInstruction::ClaimResolvedPayout => {
+            process_claim_resolved_payout(program_id, accounts)
+        }
         OpenPerpsInstruction::CrankRefresh {
             asset_index,
             effective_price,
@@ -1053,8 +1058,12 @@ fn process_crank_refresh(
     // of the AccrueAsset price gate: any signer could walk the mark (bounded by
     // the engine's per-slot move clamp) or desync raw_oracle_target_price to
     // grief trading and assist unfair liquidations.
-    let is_oracle =
-        *cranker.key() == resolve_oracle_authority(program_id, accounts, market.key(), 3);
+    // M1 fix: a `require_verifiable` market must be priced ONLY by CrankPyth /
+    // CrankDexSpot, never walked by the relayer/authority via CrankRefresh. Force
+    // the non-oracle (delta-0) path when the flag is set, mirroring AccrueAsset.
+    let requires_verifiable = crate::state::market_requires_verifiable(&market_data)?;
+    let is_oracle = !requires_verifiable
+        && *cranker.key() == resolve_oracle_authority(program_id, accounts, market.key(), 3);
     let (effective_price, funding_rate_e9) = gated_price_update(
         is_oracle,
         effective_price,
@@ -1198,6 +1207,95 @@ fn process_withdraw(
         )?;
     }
     Ok(())
+}
+
+/// Shared owner-signed resolved-payout handler (fixes H6/H7). Mirrors
+/// `process_withdraw`: engine call first (reverts atomically if invalid), then
+/// move the returned payout from the vault PDA to the owner's token account.
+/// `is_close` selects the engine primitive: resolved-close vs top-up claim.
+/// The owner is the signer and supplies their own `user_token`, and we assert
+/// `owner == portfolio.owner`, so there is no untrusted-destination risk.
+fn process_resolved_payout(
+    program_id: &Pubkey,
+    accounts: &[AccountInfo],
+    is_close: bool,
+) -> ProgramResult {
+    let [market, portfolio, owner, vault_token, user_token, _token_program, ..] = accounts else {
+        return Err(OpenPerpsError::InvalidInstruction.into());
+    };
+    if !owner.is_signer() {
+        return Err(OpenPerpsError::MissingRequiredSignature.into());
+    }
+    if !market.is_writable()
+        || !portfolio.is_writable()
+        || !vault_token.is_writable()
+        || !user_token.is_writable()
+    {
+        return Err(OpenPerpsError::InvalidAccountData.into());
+    }
+    if unsafe { market.owner() } != program_id || unsafe { portfolio.owner() } != program_id {
+        return Err(OpenPerpsError::InvalidAccountOwner.into());
+    }
+
+    let vault_bump = {
+        let data = market
+            .try_borrow_data()
+            .map_err(|_| OpenPerpsError::InvalidAccountData)?;
+        let wrapper = market_wrapper_header(&data)?;
+        if !wrapper.is_initialized() {
+            return Err(OpenPerpsError::UninitializedAccount.into());
+        }
+        if *vault_token.key() != wrapper.vault {
+            return Err(OpenPerpsError::InvalidAccountData.into());
+        }
+        wrapper.vault_bump
+    };
+
+    // Engine first: on failure the whole tx reverts before any tokens move.
+    let payout = {
+        let mut market_data = market
+            .try_borrow_mut_data()
+            .map_err(|_| OpenPerpsError::InvalidAccountData)?;
+        let mut portfolio_data = portfolio
+            .try_borrow_mut_data()
+            .map_err(|_| OpenPerpsError::InvalidAccountData)?;
+        {
+            let p_header = portfolio_split_mut(&mut portfolio_data)?;
+            if p_header.owner != *owner.key() {
+                return Err(OpenPerpsError::MissingRequiredSignature.into());
+            }
+        }
+        if is_close {
+            close_resolved_buffer(&mut market_data, &mut portfolio_data).map_v16()?
+        } else {
+            claim_resolved_payout_topup_buffer(&mut market_data, &mut portfolio_data).map_v16()?
+        }
+    };
+
+    // Then move the owed tokens: vault PDA signs as the TokenAccount authority.
+    if payout > 0 {
+        let payout_u64: u64 = payout
+            .try_into()
+            .map_err(|_| OpenPerpsError::ArithmeticOverflow)?;
+        let market_key = *market.key();
+        let bump = [vault_bump];
+        let seeds = [
+            Seed::from(VAULT_SEED),
+            Seed::from(market_key.as_ref()),
+            Seed::from(bump.as_ref()),
+        ];
+        let signer = Signer::from(seeds.as_ref());
+        token_transfer_signed(vault_token, user_token, vault_token, payout_u64, &[signer])?;
+    }
+    Ok(())
+}
+
+fn process_close_resolved(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
+    process_resolved_payout(program_id, accounts, true)
+}
+
+fn process_claim_resolved_payout(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
+    process_resolved_payout(program_id, accounts, false)
 }
 
 fn process_create_vault(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
@@ -3366,6 +3464,26 @@ fn process_request_insurance_withdraw(
         return Err(OpenPerpsError::InvalidAccountData.into());
     }
 
+    // H1 guard: block insurance-withdraw while InsLP shares are outstanding.
+    // Require the canonical `[INSLP_SEED, market]` PDA at account 3 so the check
+    // cannot be omitted or substituted; a not-yet-created config (owner !=
+    // program) means no LP claims, so allow. Mirrors the HLP guard.
+    {
+        let inslp_config = accounts.get(3).ok_or(OpenPerpsError::InvalidInstruction)?;
+        let (canonical, _) = find_program_address(&[INSLP_SEED, market_key.as_ref()], program_id);
+        if *inslp_config.key() != canonical {
+            return Err(OpenPerpsError::InvalidAccountData.into());
+        }
+        if unsafe { inslp_config.owner() } == program_id {
+            let d = inslp_config
+                .try_borrow_data()
+                .map_err(|_| OpenPerpsError::InvalidAccountData)?;
+            if inslp_params_of(&d, &market_key)?.total_shares > 0 {
+                return Err(OpenPerpsError::InslpLpClaimsOutstanding.into());
+            }
+        }
+    }
+
     // Read the live engine insurance `I` and the floor.
     let total_insurance = {
         let data = market
@@ -3450,6 +3568,24 @@ fn process_execute_insurance_withdraw(
     .map_err(|_| OpenPerpsError::InvalidAccountData)?;
     if *cfg_pda.key() != derived {
         return Err(OpenPerpsError::InvalidAccountData.into());
+    }
+
+    // H1 guard: block insurance-withdraw while InsLP shares are outstanding
+    // (account 6 = canonical `[INSLP_SEED, market]` PDA). See the request handler.
+    {
+        let inslp_config = accounts.get(6).ok_or(OpenPerpsError::InvalidInstruction)?;
+        let (canonical, _) = find_program_address(&[INSLP_SEED, market_key.as_ref()], program_id);
+        if *inslp_config.key() != canonical {
+            return Err(OpenPerpsError::InvalidAccountData.into());
+        }
+        if unsafe { inslp_config.owner() } == program_id {
+            let d = inslp_config
+                .try_borrow_data()
+                .map_err(|_| OpenPerpsError::InvalidAccountData)?;
+            if inslp_params_of(&d, &market_key)?.total_shares > 0 {
+                return Err(OpenPerpsError::InslpLpClaimsOutstanding.into());
+            }
+        }
     }
 
     let params = {
@@ -4087,7 +4223,13 @@ fn process_execute_redeem_hlp(
         let hdata = house_portfolio
             .try_borrow_data()
             .map_err(|_| OpenPerpsError::InvalidAccountData)?;
-        house_marked_equity_haircut(&hdata, params.nav_haircut_bps)?
+        // H2 fix: exclude UNREALIZED positive marked House PnL from the redeem-time
+        // NAV (full 100% haircut = 10_000 bps). Redemptions price on the realizable
+        // buffer + realized/loss-adjusted equity only, so a redeemer cannot time a
+        // high mark to over-extract and socialize the reversal onto remaining LPs.
+        // Losses are still counted (the haircut never discounts negative PnL), so
+        // NAV stays conservative on the dangerous side.
+        house_marked_equity_haircut(&hdata, 10_000)?
     };
     let nav = buffer_balance
         .checked_add(house_equity)

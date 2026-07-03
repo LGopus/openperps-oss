@@ -197,6 +197,14 @@ pub fn set_hlp_params_buffer(
         if cfg.market != market {
             return Err(OpenPerpsError::ProvenanceMismatch);
         }
+        // Raise-only ratchet (fixes M6): the authority may only STRENGTHEN NAV
+        // conservatism and the redeem timelock, never weaken them right before a
+        // redeem to snipe NAV. Mirrors `set_insurance_params_buffer`.
+        if nav_haircut_bps < u64::from_le_bytes(cfg.nav_haircut_bps)
+            || redeem_delay_slots < u64::from_le_bytes(cfg.redeem_delay_slots)
+        {
+            return Err(OpenPerpsError::HlpParamLoosened);
+        }
     } else {
         cfg.discriminator = HLP_CONFIG_DISCRIMINATOR;
         cfg.market = market;

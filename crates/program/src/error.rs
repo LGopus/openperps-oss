@@ -89,6 +89,18 @@ pub enum OpenPerpsError {
     /// (`SetHouseLock`) `unlock_slot`. The authority committed the House seed until
     /// that slot, so it cannot be withdrawn yet even when the House is flat.
     HouseLocked = 28,
+    /// A `SetHlpParams` call tried to LOWER a protective HLP knob
+    /// (`nav_haircut_bps` or `redeem_delay_slots`). Both are raise-only, so NAV
+    /// conservatism and the redeem timelock can only strengthen (fixes M6).
+    HlpParamLoosened = 29,
+    /// An insurance-withdraw was attempted while InsLP shares are outstanding.
+    /// The authority may not drain insurance that backs permissionless InsLP LP
+    /// claims, mirroring HLP's `HlpLpClaimsOutstanding` (fixes H1).
+    InslpLpClaimsOutstanding = 30,
+    /// A `SetInsLpParams` call tried to LOWER the InsLP redeem timelock
+    /// (`redeem_delay_slots`). It is raise-only, so the timelock can only
+    /// strengthen (fixes L6).
+    InslpParamLoosened = 31,
 }
 
 impl From<OpenPerpsError> for ProgramError {
