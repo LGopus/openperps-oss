@@ -14459,8 +14459,21 @@ impl<'a, T> MarketGroupV16ViewMut<'a, T> {
     }
 
     pub fn resolve_market_not_atomic(&mut self, resolved_slot: u64) -> V16Result<()> {
+        // C1 fix: Recovery is no longer a terminal mode. A market in Recovery may wind
+        // down to Resolved ONCE it is fully worked through — gated on the EXACT SAME
+        // readiness the resolved-payout path requires (`resolved_positive_payout_ready`:
+        // no b-stale, stale-certificate, negative-pnl, or resolved-payout-blocker
+        // accounts remain). That makes the transition safe BY CONSTRUCTION: every
+        // remaining account is solvent so the resolve is conservation-identical to a Live
+        // resolve, and every winner is payable via CloseResolved (never gated to
+        // ProgressOnly — the NEW-3 deadlock). If any blocker is still outstanding the
+        // wind-down is refused: the market stays in Recovery and keeps cranking rather
+        // than stranding un-progressed bad debt in a frozen Resolved market.
         if decode_market_mode(self.header.mode)? == MarketModeV16::Recovery {
-            return Err(V16Error::LockActive);
+            if !self.resolved_positive_payout_ready()? {
+                return Err(V16Error::LockActive);
+            }
+            self.header.recovery_reason = V16OptionalRecoveryReasonAccount::from_runtime(None);
         }
         if resolved_slot < self.header.current_slot.get() {
             return Err(V16Error::Stale);
