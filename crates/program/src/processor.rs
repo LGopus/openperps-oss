@@ -2098,6 +2098,11 @@ fn process_place_batch_order(
         exec_price: 0,
         fee_bps: 0,
     }; crate::instruction::MAX_BATCH_LEGS];
+    // R18-3: track each leg's effect on the House net inventory (per asset) so a later leg's
+    // dynamic-spread skew is priced against the net AFTER prior legs in this batch — as
+    // sequential PlaceOrders would see it — not the static pre-batch net.
+    let mut leg_asset = [usize::MAX; crate::instruction::MAX_BATCH_LEGS];
+    let mut leg_house_delta = [0i128; crate::instruction::MAX_BATCH_LEGS];
     for (i, req) in requests.iter_mut().enumerate().take(n) {
         let o = i * crate::instruction::BATCH_LEG_BYTES;
         let leg = legs
@@ -2116,11 +2121,25 @@ fn process_place_batch_order(
         }
         let eff = asset_effective_price(&*market_data, asset_index as u32)?;
         let fee_price = if eff != 0 { eff } else { exec_price };
-        // Same optional dynamic spread as PlaceOrder, per leg, priced off the pre-batch
-        // House depth and net inventory (so risk-increasing legs pay more).
+        let signed = i128::try_from(size).map_err(|_| OpenPerpsError::ArithmeticOverflow)?;
+        let size_q = match side {
+            0 => signed,
+            1 => signed
+                .checked_neg()
+                .ok_or(OpenPerpsError::ArithmeticOverflow)?,
+            _ => return Err(OpenPerpsError::InvalidInstructionData.into()),
+        };
+        // Same optional dynamic spread as PlaceOrder, per leg. R18-3: price the skew against
+        // the House net AFTER prior legs in THIS batch on the same asset (mirroring sequential
+        // PlaceOrders), so a split risk-increasing order can't underpay the skew surcharge.
         let fee_bps = if spread_on {
             let equity = house_marked_equity_haircut(&house_data, 0)?;
-            let net = signed_position_for_asset(&house_data, asset_index as u32)?;
+            let mut net = signed_position_for_asset(&house_data, asset_index as u32)?;
+            for j in 0..i {
+                if leg_asset[j] == asset_index {
+                    net = net.saturating_add(leg_house_delta[j]);
+                }
+            }
             let ref_oi = effective_house_cap_base(0, spread_oi_mult, equity, eff).unwrap_or(0);
             fee_bps
                 .saturating_add(dynamic_spread_bps(
@@ -2131,14 +2150,12 @@ fn process_place_batch_order(
         } else {
             fee_bps
         };
-        let signed = i128::try_from(size).map_err(|_| OpenPerpsError::ArithmeticOverflow)?;
-        let size_q = match side {
-            0 => signed,
-            1 => signed
-                .checked_neg()
-                .ok_or(OpenPerpsError::ArithmeticOverflow)?,
-            _ => return Err(OpenPerpsError::InvalidInstructionData.into()),
-        };
+        // Record this leg's effect on the House net (the House takes the opposite of the
+        // user's fill) so later same-asset legs see the escalating inventory.
+        leg_asset[i] = asset_index;
+        leg_house_delta[i] = size_q
+            .checked_neg()
+            .ok_or(OpenPerpsError::ArithmeticOverflow)?;
         *req = percolator::v16::TradeRequestV16 {
             asset_index,
             size_q,
