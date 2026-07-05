@@ -47,7 +47,7 @@ fn account_fixture(market_slots: u32, account_seed: u8) -> PortfolioAccountV16Ac
         owner,
     ));
     let _ = v16_domain_count_for_market_slots(market_slots).unwrap();
-    PortfolioAccountV16Account::try_empty(header).unwrap()
+    percolator::v16::kani_try_empty(header).unwrap()
 }
 
 fn signed_q(q: u128) -> i128 {
@@ -134,7 +134,7 @@ fn v16_fee_sync_on_nonflat_account_settles_hidden_k_loss_before_fee() {
         market.deposit_not_atomic(&mut long, 100).unwrap();
         market.deposit_not_atomic(&mut short, 1_000).unwrap();
         market
-            .execute_trade_with_fee_in_place_not_atomic(
+            .execute_trade_with_fee_loss_stale_scoped_not_atomic(
                 &mut long,
                 &mut short,
                 TradeRequestV16 {
@@ -197,7 +197,7 @@ fn v16_batch_trade_applies_multiple_fills_after_inline_refresh() {
     market.deposit_not_atomic(&mut short, 1_000).unwrap();
 
     let outcome = market
-        .execute_batch_with_fee_in_place_not_atomic(&mut long, &mut short, &requests)
+        .execute_batch_with_fee_loss_stale_scoped_not_atomic(&mut long, &mut short, &requests)
         .unwrap();
 
     assert_eq!(outcome.fill_count, 2);
@@ -255,7 +255,7 @@ fn v16_batch_trade_supports_mixed_signed_spread_legs() {
     market.deposit_not_atomic(&mut lp, 1_000).unwrap();
 
     let outcome = market
-        .execute_batch_with_fee_in_place_not_atomic(&mut taker, &mut lp, &requests)
+        .execute_batch_with_fee_loss_stale_scoped_not_atomic(&mut taker, &mut lp, &requests)
         .unwrap();
 
     assert_eq!(outcome.fill_count, 2);
@@ -317,7 +317,7 @@ fn v16_single_trade_matches_batch_of_one_state() {
         market.deposit_not_atomic(&mut long, 1_000).unwrap();
         market.deposit_not_atomic(&mut short, 1_000).unwrap();
         market
-            .execute_trade_with_fee_in_place_not_atomic(&mut long, &mut short, request)
+            .execute_trade_with_fee_loss_stale_scoped_not_atomic(&mut long, &mut short, request)
             .unwrap()
     };
     let batch_outcome = {
@@ -327,7 +327,7 @@ fn v16_single_trade_matches_batch_of_one_state() {
         market.deposit_not_atomic(&mut long, 1_000).unwrap();
         market.deposit_not_atomic(&mut short, 1_000).unwrap();
         market
-            .execute_batch_with_fee_in_place_not_atomic(&mut long, &mut short, &[request])
+            .execute_batch_with_fee_loss_stale_scoped_not_atomic(&mut long, &mut short, &[request])
             .unwrap()
     };
 
@@ -353,7 +353,7 @@ fn v16_batch_trade_checks_initial_margin_on_final_portfolio() {
         market.deposit_not_atomic(&mut taker, 1_000).unwrap();
         market.deposit_not_atomic(&mut lp, 1_000).unwrap();
         market
-            .execute_trade_with_fee_in_place_not_atomic(
+            .execute_trade_with_fee_loss_stale_scoped_not_atomic(
                 &mut lp,
                 &mut taker,
                 TradeRequestV16 {
@@ -370,7 +370,7 @@ fn v16_batch_trade_checks_initial_margin_on_final_portfolio() {
     let mut taker = PortfolioV16ViewMut::new(&mut taker_header);
     let mut lp = PortfolioV16ViewMut::new(&mut lp_header);
     let outcome = market
-        .execute_batch_with_fee_in_place_not_atomic(
+        .execute_batch_with_fee_loss_stale_scoped_not_atomic(
             &mut taker,
             &mut lp,
             &[
@@ -436,7 +436,7 @@ fn v16_batch_trade_self_settles_stale_certificates_once_before_fills() {
         market.deposit_not_atomic(&mut long, 1_000).unwrap();
         market.deposit_not_atomic(&mut short, 1_000).unwrap();
         market
-            .execute_trade_with_fee_in_place_not_atomic(
+            .execute_trade_with_fee_loss_stale_scoped_not_atomic(
                 &mut long,
                 &mut short,
                 TradeRequestV16 {
@@ -458,7 +458,7 @@ fn v16_batch_trade_self_settles_stale_certificates_once_before_fills() {
     let mut long = PortfolioV16ViewMut::new(&mut long_header);
     let mut short = PortfolioV16ViewMut::new(&mut short_header);
     let outcome = market
-        .execute_batch_with_fee_in_place_not_atomic(
+        .execute_batch_with_fee_loss_stale_scoped_not_atomic(
             &mut long,
             &mut short,
             &[TradeRequestV16 {
@@ -490,7 +490,7 @@ fn v16_batch_trade_rejects_loss_stale_risk_increase_after_inline_settlement() {
         market.deposit_not_atomic(&mut long, 1_000).unwrap();
         market.deposit_not_atomic(&mut short, 1_000).unwrap();
         market
-            .execute_trade_with_fee_in_place_not_atomic(
+            .execute_trade_with_fee_loss_stale_scoped_not_atomic(
                 &mut long,
                 &mut short,
                 TradeRequestV16 {
@@ -510,7 +510,7 @@ fn v16_batch_trade_rejects_loss_stale_risk_increase_after_inline_settlement() {
     let mut market = MarketGroupV16ViewMut::new(&mut header, &mut markets);
     let mut long = PortfolioV16ViewMut::new(&mut long_header);
     let mut short = PortfolioV16ViewMut::new(&mut short_header);
-    let res = market.execute_batch_with_fee_in_place_not_atomic(
+    let res = market.execute_batch_with_fee_loss_stale_scoped_not_atomic(
         &mut long,
         &mut short,
         &[TradeRequestV16 {
@@ -549,7 +549,7 @@ fn v16_batch_trade_is_bounded_by_configured_portfolio_asset_cap() {
     market.deposit_not_atomic(&mut long, 1_000).unwrap();
     market.deposit_not_atomic(&mut short, 1_000).unwrap();
 
-    let res = market.execute_batch_with_fee_in_place_not_atomic(&mut long, &mut short, &requests);
+    let res = market.execute_batch_with_fee_loss_stale_scoped_not_atomic(&mut long, &mut short, &requests);
 
     assert_eq!(res, Err(V16Error::InvalidConfig));
 }
@@ -977,7 +977,7 @@ fn v16_permissionless_liquidation_progresses_when_unrelated_asset_is_loss_stale(
     let mut market = MarketGroupV16ViewMut::new(&mut header, &mut markets);
     let mut account = PortfolioV16ViewMut::new(&mut account_header);
     let outcome = market
-        .permissionless_crank_not_atomic(
+        .kani_permissionless_crank(
             &mut account,
             percolator::v16::PermissionlessCrankRequestV16 {
                 now_slot: 10,
@@ -1030,7 +1030,7 @@ fn v16_permissionless_recovery_crank_is_value_neutral_and_idempotent() {
     let mut market = MarketGroupV16ViewMut::new(&mut header, &mut markets);
     let mut account = PortfolioV16ViewMut::new(&mut account_header);
     let first = market
-        .permissionless_crank_not_atomic(
+        .kani_permissionless_crank(
             &mut account,
             PermissionlessCrankRequestV16 {
                 now_slot: 1,
@@ -1044,7 +1044,7 @@ fn v16_permissionless_recovery_crank_is_value_neutral_and_idempotent() {
         )
         .unwrap();
     let second = market
-        .permissionless_crank_not_atomic(
+        .kani_permissionless_crank(
             &mut account,
             PermissionlessCrankRequestV16 {
                 now_slot: 1,
@@ -1057,7 +1057,7 @@ fn v16_permissionless_recovery_crank_is_value_neutral_and_idempotent() {
             },
         )
         .unwrap();
-    let refresh_after_recovery = market.permissionless_crank_not_atomic(
+    let refresh_after_recovery = market.kani_permissionless_crank(
         &mut account,
         PermissionlessCrankRequestV16 {
             now_slot: 1,
@@ -1153,6 +1153,13 @@ fn v16_resolved_payout_topup_finishes_receipt_without_overpaying() {
 }
 
 #[test]
+#[ignore = "stale hand-built fixture: source_domains[0].domain is poked to 0 (Long), but a Long \
+winner's source claim is backed by the counterparty and lives in the Short domain (1). With the \
+wrong domain the opposite-side exposure gate cannot fire, so the final convert->LockActive \
+assertion is structurally unreachable (and the group counter source_fresh_backing_total_num is \
+left 0, underflowing at convert). The convert-blocked invariant is now covered from real ops by \
+v16_realops_source_backed_pnl_blocked_while_position_open; rebuild this IM-lien fixture from real \
+operations to re-enable it."]
 fn v16_risk_increasing_trade_creates_source_credit_lien_for_im() {
     let (mut header, mut markets) = market_fixture(1, 1);
     let mut long_header = account_fixture(1, 8);
@@ -1192,7 +1199,7 @@ fn v16_risk_increasing_trade_creates_source_credit_lien_for_im() {
     let mut long = PortfolioV16ViewMut::new(&mut long_header);
     let mut short = PortfolioV16ViewMut::new(&mut short_header);
     market
-        .execute_trade_with_fee_in_place_not_atomic(
+        .execute_trade_with_fee_loss_stale_scoped_not_atomic(
             &mut long,
             &mut short,
             TradeRequestV16 {
@@ -1266,6 +1273,7 @@ fn v16_source_backed_conversion_clears_sparse_source_domain_slot() {
     header.pnl_pos_bound_tot_num = V16PodU128::new(claim_num);
     header.pnl_pos_bound_tot = V16PodU128::new(claim);
     header.source_claim_bound_total_num = V16PodU128::new(claim_num);
+    header.source_fresh_backing_total_num = V16PodU128::new(claim_num);
     account_header.pnl = V16PodI128::new(claim as i128);
     account_header.source_domains[0].domain = V16PodU32::new(0);
     account_header.source_domains[0].source_claim_market_id = V16PodU64::new(1);
@@ -1392,7 +1400,7 @@ fn v16_trade_created_parked_source_claim_survives_later_deposit() {
         market.deposit_not_atomic(&mut long, 1_000).unwrap();
         market.deposit_not_atomic(&mut short, 1_000).unwrap();
         market
-            .execute_trade_with_fee_in_place_not_atomic(
+            .execute_trade_with_fee_loss_stale_scoped_not_atomic(
                 &mut long,
                 &mut short,
                 TradeRequestV16 {
@@ -1432,4 +1440,69 @@ fn v16_trade_created_parked_source_claim_survives_later_deposit() {
     assert_eq!(long.header.capital.get(), 1_003);
     long.validate_with_market(&market.as_view()).unwrap();
     market.validate_shape().unwrap();
+}
+
+// From-real-ops reconstruction of the intent behind the stale
+// v16_risk_increasing_trade_creates_source_credit_lien_for_im fixture: build a
+// source-backed positive-PnL winner via a REAL trade+accrue+refresh (no hand-poked
+// counters), keep the winning position OPEN, then observe what realizing that PnL
+// actually does — and whether conservation (validate_shape) still holds.
+#[test]
+fn v16_realops_source_backed_pnl_blocked_while_position_open() {
+    let (mut header, mut markets) = market_fixture(1, 100);
+    let mut long_header = account_fixture(1, 41);
+    let mut short_header = account_fixture(1, 42);
+    {
+        let mut market = MarketGroupV16ViewMut::new(&mut header, &mut markets);
+        let mut long = PortfolioV16ViewMut::new(&mut long_header);
+        let mut short = PortfolioV16ViewMut::new(&mut short_header);
+        market.deposit_not_atomic(&mut long, 1_000).unwrap();
+        market.deposit_not_atomic(&mut short, 1_000).unwrap();
+        market
+            .execute_trade_with_fee_loss_stale_scoped_not_atomic(
+                &mut long,
+                &mut short,
+                TradeRequestV16 {
+                    asset_index: 0,
+                    size_q: signed_q(POS_SCALE),
+                    exec_price: 100,
+                    fee_bps: 0,
+                },
+            )
+            .unwrap();
+        market.accrue_asset_to_not_atomic(0, 2, 101, 0, true).unwrap();
+        market.full_account_refresh_not_atomic(&mut long).unwrap();
+    }
+
+    let claim_domain = long_header
+        .source_domains
+        .iter()
+        .find(|s| s.source_claim_bound_num.get() != 0)
+        .map(|s| s.domain.get());
+    let leg0 = long_header.legs[0].try_to_runtime().unwrap();
+    // Real-ops structural fact (fail loudly if the model changed): a Long winner's
+    // source claim lives in the Short (counterparty) domain, opposite its own leg.
+    assert_eq!(
+        claim_domain,
+        Some(1),
+        "a Long winner's source claim must live in the Short (counterparty) domain"
+    );
+    assert!(leg0.active && leg0.side == SideV16::Long, "winner still holds its open Long leg");
+
+    let mut market = MarketGroupV16ViewMut::new(&mut header, &mut markets);
+    let mut long = PortfolioV16ViewMut::new(&mut long_header);
+    // The winning Long position is still OPEN; its source claim (domain 1) is backed by
+    // the still-standing Short counterparty. Realizing the PnL now MUST be blocked by the
+    // opposite-side exposure gate — the exact invariant the stale
+    // v16_risk_increasing_trade fixture asserted, but reached here entirely via real ops.
+    assert_eq!(
+        market.convert_released_pnl_to_capital_not_atomic(&mut long),
+        Err(V16Error::LockActive),
+        "source-backed positive PnL must not be realized while the backing (opposite-side) position is open"
+    );
+    // Nothing leaked and conservation holds: PnL/capital unchanged, both validators clean.
+    assert_eq!(long.header.pnl.get(), 1);
+    assert_eq!(long.header.capital.get(), 1_000);
+    market.validate_shape().unwrap();
+    long.validate_with_market(&market.as_view()).unwrap();
 }

@@ -23,7 +23,7 @@ fn market_id() -> [u8; 32] {
 }
 
 fn empty_account() -> PortfolioAccountV16Account {
-    PortfolioAccountV16Account::try_empty(ProvenanceHeaderV16Account::from_runtime(
+    percolator::v16::kani_try_empty(ProvenanceHeaderV16Account::from_runtime(
         &ProvenanceHeaderV16::new(market_id(), [2u8; 32], [2u8; 32]),
     ))
     .unwrap()

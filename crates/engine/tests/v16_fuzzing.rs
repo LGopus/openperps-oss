@@ -31,7 +31,7 @@ fn fuzz_account(account_id: [u8; 32]) -> PortfolioAccountV16Account {
     let header = ProvenanceHeaderV16Account::from_runtime(&ProvenanceHeaderV16::new(
         market_id, account_id, owner,
     ));
-    PortfolioAccountV16Account::try_empty(header).unwrap()
+    percolator::v16::kani_try_empty(header).unwrap()
 }
 
 fn assert_fuzz_invariants(
@@ -124,12 +124,12 @@ fn apply_fuzz_action(
             if target_a {
                 let mut account = PortfolioV16ViewMut::new(account_a);
                 market
-                    .charge_account_fee_not_atomic(&mut account, amount)
+                    .kani_charge_account_fee(&mut account, amount)
                     .map(|_| ())
             } else {
                 let mut account = PortfolioV16ViewMut::new(account_b);
                 market
-                    .charge_account_fee_not_atomic(&mut account, amount)
+                    .kani_charge_account_fee(&mut account, amount)
                     .map(|_| ())
             }
         }
@@ -152,7 +152,7 @@ fn apply_fuzz_action(
             let mut long_account = PortfolioV16ViewMut::new(account_a);
             let mut short_account = PortfolioV16ViewMut::new(account_b);
             market
-                .execute_trade_with_fee_in_place_not_atomic(
+                .execute_trade_with_fee_loss_stale_scoped_not_atomic(
                     &mut long_account,
                     &mut short_account,
                     TradeRequestV16 {
@@ -169,7 +169,7 @@ fn apply_fuzz_action(
             if target_a {
                 let mut account = PortfolioV16ViewMut::new(account_a);
                 market
-                    .permissionless_crank_not_atomic(
+                    .kani_permissionless_crank(
                         &mut account,
                         PermissionlessCrankRequestV16 {
                             now_slot: market.header.current_slot.get().saturating_add(1),
@@ -183,7 +183,7 @@ fn apply_fuzz_action(
             } else {
                 let mut account = PortfolioV16ViewMut::new(account_b);
                 market
-                    .permissionless_crank_not_atomic(
+                    .kani_permissionless_crank(
                         &mut account,
                         PermissionlessCrankRequestV16 {
                             now_slot: market.header.current_slot.get().saturating_add(1),
@@ -263,7 +263,7 @@ fn apply_fuzz_action(
             if target_a {
                 let mut account = PortfolioV16ViewMut::new(account_a);
                 market
-                    .permissionless_crank_not_atomic(
+                    .kani_permissionless_crank(
                         &mut account,
                         PermissionlessCrankRequestV16 {
                             now_slot: market.header.current_slot.get(),
@@ -279,7 +279,7 @@ fn apply_fuzz_action(
             } else {
                 let mut account = PortfolioV16ViewMut::new(account_b);
                 market
-                    .permissionless_crank_not_atomic(
+                    .kani_permissionless_crank(
                         &mut account,
                         PermissionlessCrankRequestV16 {
                             now_slot: market.header.current_slot.get(),
