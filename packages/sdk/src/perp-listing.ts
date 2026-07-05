@@ -271,6 +271,19 @@ export function buildPerpMarketListing(input: BuildPerpMarketListingInput): Perp
   if (oracleKind === ORACLE_KIND_PYTH && !input.oracleFeedId) oracleKind = ORACLE_KIND_MANUAL;
   if (oracleKind === ORACLE_KIND_DEX_EWMA && !input.oraclePool) oracleKind = ORACLE_KIND_MANUAL;
 
+  // R20-3: if a suggested-verifiable feed was downgraded to MANUAL above (no feed/pool
+  // supplied), the market is relayer-priced and NOT verifiable. The classifier-derived
+  // label still reflects the suggested kind, so correct the emitted intent (and thus
+  // `config.riskTier`, which reads `resolved.intent.riskTier`) so downstream registries
+  // and UIs never advertise a MANUAL market as a verifiable ("major") one.
+  if (oracleKind === ORACLE_KIND_MANUAL && resolved.suggestedOracleKind !== ORACLE_KIND_MANUAL) {
+    if (resolved.intent.riskTier === "major") resolved.intent.riskTier = "standard";
+    resolved.intent.priceProvider = {
+      ...resolved.intent.priceProvider,
+      description: `manual relayer mark (downgraded: no binding for oracle_kind ${resolved.suggestedOracleKind})`,
+    };
+  }
+
   const build = buildMarketCreationInstructions({
     intent: resolved.intent,
     programId: input.programId,

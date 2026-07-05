@@ -167,6 +167,29 @@ test("build: memecoin emits the lifecycle + SetHouseCap, MANUAL, Volatile", () =
   assert.equal(listing.config.symbol, "PUMP");
 });
 
+test("build: Pyth-suggested token WITHOUT a feed downgrades to MANUAL and is NOT labeled verifiable (R20-3)", () => {
+  const listing = buildPerpMarketListing({
+    baseMint,
+    quoteMint,
+    // same signals as the "-> PYTH + major" case, but no oracleFeedId is supplied,
+    // so buildPerpMarketListing downgrades the mark source to MANUAL (relayer-priced).
+    signals: { quoteDepthUsd: 2_000_000, fdvUsd: 1e9, realizedVolBpsPerMin: 50, ageDays: 365, hasPythFeed: true },
+    priceUsd: 150,
+    symbol: "SOL",
+    programId,
+    authority,
+    market,
+    marketRentLamports: 1_000_000,
+  });
+  assert.equal(listing.oracleKind, ORACLE_KIND_MANUAL);
+  // the emitted label/config must reflect the MANUAL reality, not the suggested PYTH "major".
+  assert.notEqual(listing.config.riskTier, "major");
+  assert.equal(listing.config.riskTier, "standard");
+  const providerDesc = listing.resolved.intent.priceProvider.description;
+  assert.ok(providerDesc, "priceProvider.description should be set on a MANUAL downgrade");
+  assert.match(providerDesc, /manual/i);
+});
+
 test("build: a House deposit inserts FundHouseVault (needs authorityQuoteToken)", () => {
   const authorityQuoteToken = Keypair.generate().publicKey;
   const listing = buildPerpMarketListing({
