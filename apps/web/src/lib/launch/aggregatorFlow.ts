@@ -278,6 +278,9 @@ async function sendLegacy(
   tx.recentBlockhash = blockhash;
   tx.feePayer = wallet.publicKey!;
   const sig = await wallet.sendTransaction!(tx, connection, { signers: extraSigners });
-  await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, COMMITMENT);
+  await connection.confirmTransaction(
+    { signature: sig, blockhash, lastValidBlockHeight },
+    COMMITMENT,
+  );
   return sig;
 }

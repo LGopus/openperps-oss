@@ -26,7 +26,9 @@ export function pumpPortalProvider(pool: "pump" | "bonk"): LaunchProvider {
     fromDevBuy: true,
     async deployToken(req: TokenLaunchRequest, ctx: DeployContext): Promise<DeployPlan> {
       if (!req.metadataUri) {
-        throw new Error(`${label} launch needs a metadata URI (upload the image + JSON to IPFS first)`);
+        throw new Error(
+          `${label} launch needs a metadata URI (upload the image + JSON to IPFS first)`,
+        );
       }
       // A fresh mint keypair; it co-signs the create tx. (Vanity grinding -> a future
       // option; PumpPortal accepts any mint pubkey here.)

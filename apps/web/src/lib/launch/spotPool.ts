@@ -48,7 +48,9 @@ function scaffoldVenue(id: SpotPoolVenueId, label: string, dep: string): SpotPoo
     label,
     available: false,
     async createPool(): Promise<SpotPoolResult> {
-      throw new Error(`${label} LP is not wired yet. Install ${dep} and implement its adapter (mainnet-only).`);
+      throw new Error(
+        `${label} LP is not wired yet. Install ${dep} and implement its adapter (mainnet-only).`,
+      );
     },
   };
 }

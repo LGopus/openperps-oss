@@ -69,7 +69,9 @@ export const nativeProvider: LaunchProvider = {
       mint,
       creatorTokenAccount: ata,
       decimals,
-      steps: [{ label: "Mint token + supply", tx: new Transaction().add(...ixs), signers: [mintKp] }],
+      steps: [
+        { label: "Mint token + supply", tx: new Transaction().add(...ixs), signers: [mintKp] },
+      ],
     };
   },
 };

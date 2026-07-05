@@ -174,8 +174,20 @@ export function LaunchpadPanel() {
 
       {/* common token fields */}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Name" value={name} onChange={setName} placeholder="My Token" disabled={busy} />
-        <Field label="Symbol" value={symbol} onChange={setSymbol} placeholder="MYT" disabled={busy} />
+        <Field
+          label="Name"
+          value={name}
+          onChange={setName}
+          placeholder="My Token"
+          disabled={busy}
+        />
+        <Field
+          label="Symbol"
+          value={symbol}
+          onChange={setSymbol}
+          placeholder="MYT"
+          disabled={busy}
+        />
       </div>
 
       <div className="space-y-1">
@@ -200,8 +212,18 @@ export function LaunchpadPanel() {
         <div className="space-y-3">
           <div className="grid grid-cols-3 gap-3">
             <Field label="Decimals" value={decimals} onChange={setDecimals} disabled={busy} />
-            <Field label="Total supply" value={totalSupply} onChange={setTotalSupply} disabled={busy} />
-            <Field label="Allocation -> perp" value={perpAlloc} onChange={setPerpAlloc} disabled={busy} />
+            <Field
+              label="Total supply"
+              value={totalSupply}
+              onChange={setTotalSupply}
+              disabled={busy}
+            />
+            <Field
+              label="Allocation -> perp"
+              value={perpAlloc}
+              onChange={setPerpAlloc}
+              disabled={busy}
+            />
           </div>
 
           {/* optional spot LP */}

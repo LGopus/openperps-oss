@@ -108,7 +108,6 @@ export function MarketBrowser({
         ? [...out].sort((a, b) => volOf(b) - volOf(a))
         : [...out].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
     return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markets, q, asset, lev, oracle, sort, volOf]);
 
   return (

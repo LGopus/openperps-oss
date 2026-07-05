@@ -44,7 +44,6 @@ export function OrderBook({ symbol, base }: { symbol: string; base: string }) {
     return () => {
       ws?.close();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
 
   const view = useMemo(() => {

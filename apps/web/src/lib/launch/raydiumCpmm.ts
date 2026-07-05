@@ -20,13 +20,14 @@ import type { SpotPoolProvider, SpotPoolRequest, SpotPoolResult } from "./spotPo
 const WSOL = "So11111111111111111111111111111111111111112";
 
 /// Lazily load the optional Raydium SDK + BN. Throws a clear, actionable error if absent.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- optional SDK imported dynamically; no bundled types
 async function loadRaydium(): Promise<{ sdk: any; BN: any }> {
   try {
-    // @ts-ignore optional peer dependency; may not be installed
+    // @ts-expect-error optional peer dependency; may not be installed
     const sdk = await import("@raydium-io/raydium-sdk-v2");
-    // @ts-ignore optional peer dependency; may not be installed
+    // @ts-expect-error optional peer dependency; may not be installed
     const bn = await import("bn.js");
-    return { sdk, BN: (bn as any).default ?? bn };
+    return { sdk, BN: (bn as { default?: unknown }).default ?? bn };
   } catch {
     throw new Error(
       "Raydium LP needs `@raydium-io/raydium-sdk-v2` + `bn.js` installed (npm i @raydium-io/raydium-sdk-v2 bn.js).",
