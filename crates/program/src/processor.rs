@@ -99,7 +99,11 @@ fn resolve_oracle_authority(
     pda_index: usize,
 ) -> Pubkey {
     if let Some(acc) = accounts.get(pda_index) {
-        if unsafe { acc.owner() } == program_id {
+        // R18-1: pin the CANONICAL [ORACLE_SEED, market] PDA. Trusting any program-owned
+        // account with matching (market, authority) fields would let a non-canonical shadow
+        // PDA keep a rotated-out key as the oracle authority (still able to move the mark).
+        let (canonical, _) = find_program_address(&[ORACLE_SEED, market_key.as_ref()], program_id);
+        if *acc.key() == canonical && unsafe { acc.owner() } == program_id {
             if let Ok(data) = acc.try_borrow_data() {
                 if let Ok((mkt, auth)) = oracle_authority_of(&data) {
                     if mkt == *market_key && auth != [0u8; 32] {
@@ -1875,7 +1879,13 @@ fn process_place_order(
             let delegate_acc = accounts
                 .get(4)
                 .ok_or(OpenPerpsError::MissingRequiredSignature)?;
-            if unsafe { delegate_acc.owner() } != program_id {
+            // R18-2: pin the CANONICAL [DELEGATE_SEED, portfolio] PDA so a non-canonical
+            // shadow delegate can't survive a canonical-bump revoke and keep trading.
+            let (canonical_delegate, _) =
+                find_program_address(&[DELEGATE_SEED, user_portfolio.key().as_ref()], program_id);
+            if *delegate_acc.key() != canonical_delegate
+                || unsafe { delegate_acc.owner() } != program_id
+            {
                 return Err(OpenPerpsError::MissingRequiredSignature.into());
             }
             let d_data = delegate_acc
@@ -2054,7 +2064,13 @@ fn process_place_batch_order(
             let delegate_acc = accounts
                 .get(4)
                 .ok_or(OpenPerpsError::MissingRequiredSignature)?;
-            if unsafe { delegate_acc.owner() } != program_id {
+            // R18-2: pin the CANONICAL [DELEGATE_SEED, portfolio] PDA so a non-canonical
+            // shadow delegate can't survive a canonical-bump revoke and keep trading.
+            let (canonical_delegate, _) =
+                find_program_address(&[DELEGATE_SEED, user_portfolio.key().as_ref()], program_id);
+            if *delegate_acc.key() != canonical_delegate
+                || unsafe { delegate_acc.owner() } != program_id
+            {
                 return Err(OpenPerpsError::MissingRequiredSignature.into());
             }
             let d_data = delegate_acc
@@ -2797,13 +2813,11 @@ fn process_set_delegate(
         }
     }
 
-    // Verify the PDA address, then create it on first use.
-    let derived = create_program_address(
-        &[DELEGATE_SEED, portfolio_key.as_ref(), &[bump]],
-        program_id,
-    )
-    .map_err(|_| OpenPerpsError::InvalidAccountData)?;
-    if *delegate_pda.key() != derived {
+    // Verify the CANONICAL PDA address, then create it on first use. R18-2: only the
+    // canonical bump is accepted, so exactly one delegate PDA can ever exist per portfolio.
+    let (derived, canonical_bump) =
+        find_program_address(&[DELEGATE_SEED, portfolio_key.as_ref()], program_id);
+    if bump != canonical_bump || *delegate_pda.key() != derived {
         return Err(OpenPerpsError::InvalidAccountData.into());
     }
 
@@ -2875,13 +2889,12 @@ fn process_set_oracle_authority(
         }
     }
 
-    // Verify the PDA address, then create it on first use.
-    let derived = create_program_address(
-        &[ORACLE_SEED, market_key.as_ref(), &[bump]],
-        program_id,
-    )
-    .map_err(|_| OpenPerpsError::InvalidAccountData)?;
-    if *oracle_pda.key() != derived {
+    // Verify the CANONICAL PDA address, then create it on first use. R18-1: only the
+    // canonical bump is accepted, so exactly one oracle-authority PDA can ever exist per
+    // market — no non-canonical shadow that survives a key rotation.
+    let (derived, canonical_bump) =
+        find_program_address(&[ORACLE_SEED, market_key.as_ref()], program_id);
+    if bump != canonical_bump || *oracle_pda.key() != derived {
         return Err(OpenPerpsError::InvalidAccountData.into());
     }
 
