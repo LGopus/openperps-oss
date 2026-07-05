@@ -22,6 +22,10 @@ export type KeeperMarket = {
   /// for latency arbitrage; a Stable market can push slowly and cheaply. When
   /// omitted, the runner cranks the market every loop tick.
   pushIntervalMs?: number;
+  /// R20-4: max age (ms) of a provider price reading the keeper will republish as a fresh
+  /// on-chain mark. Older readings (and the provider's `:last-known` hold-over) are
+  /// skipped rather than stamped on-chain. Defaults to `DEFAULT_MAX_PRICE_AGE_MS` (30s).
+  maxPriceAgeMs?: number;
 };
 
 export type KeeperLogLevel = "info" | "error";

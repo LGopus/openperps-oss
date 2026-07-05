@@ -65,6 +65,22 @@ export async function readSlotLast(
   return (await readSlotState(deps, market, assetIndex)).slotLast;
 }
 
+/// Default max age (ms) for a provider price reading before the keeper refuses to
+/// republish it as a fresh on-chain mark. Override per market with `KeeperMarket.maxPriceAgeMs`.
+export const DEFAULT_MAX_PRICE_AGE_MS = 30_000;
+
+/// R20-4 guard: a provider reading is stale if the live provider is serving its
+/// last-known hold-over (source tagged `:last-known`) or the reading is older than
+/// `maxAgeMs`. The keeper must never stamp such a value on-chain as a fresh mark, or the
+/// mark freezes at a wrong price while a latency arbitrageur trades against it.
+export function isProviderPriceStale(
+  price: { source: string; timestampMs: number },
+  maxAgeMs: number,
+  nowMs: number,
+): boolean {
+  return price.source.endsWith(":last-known") || nowMs - price.timestampMs > maxAgeMs;
+}
+
 /// Push one oracle/funding update for a market, bursting catch-up accruals if it
 /// has fallen behind. Returns the signature, or null on error (logged).
 export async function crankMarketOnce(
@@ -88,6 +104,23 @@ export async function crankMarketOnce(
         "error",
         `crank ${market.config.id}: stale, ${behindSlots} slots behind (> ${market.maxAccrualDtSlots})`,
       );
+    }
+
+    // R20-4: never republish a STALE provider reading as a fresh on-chain mark. The live
+    // provider returns its last-known price (source tagged `:last-known`, original
+    // timestamp) when its upstreams are down; stamping that on-chain would peg the mark at
+    // a wrong value while a latency arbitrageur trades against it and liquidations/funding
+    // run off it. Skip instead — the on-chain stale-lock then pauses risk-increasing trades.
+    const maxPriceAgeMs = market.maxPriceAgeMs ?? DEFAULT_MAX_PRICE_AGE_MS;
+    if (isProviderPriceStale(price, maxPriceAgeMs, Date.now())) {
+      log(
+        "error",
+        `crank ${market.config.id}: skipping — stale price (source=${price.source}, age=${Date.now() - price.timestampMs}ms > ${maxPriceAgeMs}ms)`,
+      );
+      if (deps.health) {
+        recordCrankError(deps.health, market.config.id, new Error(`stale price: ${price.source}`));
+      }
+      return null;
     }
 
     const oracleAuthority = market.useOracleAuthorityPda
