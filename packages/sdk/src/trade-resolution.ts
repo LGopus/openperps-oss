@@ -101,6 +101,7 @@ export function resolveTradeIntent(input: ResolveTradeInput): ResolvedTrade {
     }
   }
 
+  let resolvedSize = intent.size;
   if (intent.reduceOnly) {
     const pos = input.position;
     // A reduce-only order must not open or grow exposure: the user must already
@@ -108,12 +109,18 @@ export function resolveTradeIntent(input: ResolveTradeInput): ResolvedTrade {
     if (!pos || pos.side === intent.side) {
       throw new Error("reduceOnly trade would open or increase exposure");
     }
+    // ...and it can at most CLOSE that position, never flip it: clamp the size to
+    // the held position so an oversized reduce-only order can't open opposite
+    // exposure with the remainder. Sizes are integer base-unit strings.
+    if (BigInt(intent.size) > BigInt(pos.size)) {
+      resolvedSize = pos.size;
+    }
   }
 
   return {
     marketId: market.id,
     side: intent.side,
-    size: intent.size,
+    size: resolvedSize,
     housePortfolio: counterparty.housePortfolio,
     executionPrice,
   };

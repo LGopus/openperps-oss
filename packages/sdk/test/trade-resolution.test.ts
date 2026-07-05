@@ -122,3 +122,17 @@ test("reduceOnly rejects when the intent would increase exposure", () => {
     /reduceOnly trade would open or increase exposure/i,
   );
 });
+
+test("reduceOnly clamps an oversized order to the position size (never flips)", () => {
+  const resolved = resolveTradeIntent({
+    // short 2,000,000 against a long 1,000,000 position: reduce-only must at most
+    // close the position (1,000,000), never leave a 1,000,000 short open.
+    intent: { ...baseIntent, side: "short", size: "2000000", reduceOnly: true },
+    market: marketWith("major"),
+    counterparty: house,
+    executionPrice: 100_000_000n,
+    position: { side: "long", size: "1000000" },
+  });
+  assert.equal(resolved.size, "1000000");
+  assert.equal(resolved.side, "short");
+});
